@@ -8,18 +8,20 @@
   body { font: 15px/1.45 system-ui, Segoe UI, Arial, sans-serif; max-width: 860px; margin: 24px auto; padding: 0 16px; color: #1b1b1b; background: #fafafa; }
   h1 { font-size: 22px; margin: 0 0 4px; }
   .sub { color: #555; margin: 0 0 14px; }
-  #banner { font-size: 24px; font-weight: 700; text-align: center; padding: 22px 10px; border-radius: 8px; color: #fff; background: #777; margin: 12px 0; }
-  #banner.pass { background: #1e9e47; }
-  #banner.fail { background: #c62828; }
-  #banner .ans { font-size: 54px; display: block; line-height: 1.1; }
+  #banner { text-align: center; padding: 20px 10px; border-radius: 10px; color: #fff; background: #5f6368; margin: 12px 0; border: 4px solid rgba(0,0,0,.25); }
+  #banner.pass { background: #0b7a2b; }
+  #banner.fail { background: #c4161c; }
+  #banner .big { font-size: 46px; font-weight: 800; letter-spacing: 1px; display: block; line-height: 1.1; }
+  #banner .q { font-size: 20px; font-weight: 600; display: block; margin-top: 8px; }
   #banner small { display: block; font-size: 14px; font-weight: 400; margin-top: 6px; }
+  #typing { margin: 8px 0; padding: 8px 12px; border-radius: 6px; background: #e8eef7; border: 1px solid #9db3d3; color: #1b2a41; }
   ol { margin: 8px 0 14px 20px; padding: 0; }
   .target { font: 16px ui-monospace, Consolas, monospace; background: #fff; border: 1px solid #ccc; padding: 8px; border-radius: 4px; word-break: break-all; }
-  .target .ok { color: #1e9e47; } .target .bad { background: #ffcdd2; color: #b71c1c; }
+  .target .ok { color: #0b7a2b; } .target .bad { background: #ffe0b2; color: #7a4100; }
   #box { width: 100%; box-sizing: border-box; font: 16px ui-monospace, Consolas, monospace; padding: 8px; margin: 8px 0; }
   table { border-collapse: collapse; width: 100%; background: #fff; }
   td { border: 1px solid #ddd; padding: 5px 8px; } td:first-child { width: 48%; color: #444; }
-  .yes { color: #1e9e47; font-weight: 600; } .no { color: #c62828; font-weight: 600; }
+  .yes { color: #0b7a2b; font-weight: 700; } .no { color: #c4161c; font-weight: 700; }
   button { font-size: 15px; padding: 7px 16px; margin: 6px 6px 6px 0; cursor: pointer; }
   #log { font: 12px ui-monospace, Consolas, monospace; background: #fff; border: 1px solid #ddd; height: 220px; overflow: auto; padding: 6px; white-space: pre-wrap; }
   .note { background: #fff8e1; border: 1px solid #e6c200; padding: 9px 12px; border-radius: 6px; margin: 14px 0; }
@@ -31,13 +33,14 @@
 <h1>Focus watch</h1>
 <p class="sub">Shows whether this browser page keeps keyboard focus while something else runs on your screen.</p>
 
-<div id="banner">Did focus ever leave the page? <span class="ans">...</span><small>Waiting. Click in the box below and start typing.</small></div>
+<div id="banner"><span class="big">WAITING</span><small>Click in the box below and start typing.</small></div>
+<div id="typing">Typing check (information only, never changes the colour): waiting.</div>
 
 <ol>
   <li>Click in the box below, so the cursor blinks in it.</li>
   <li>Start typing the sentence shown (it repeats, keep going).</li>
   <li>While you keep typing, press your hotkey (for example Ctrl+Shift+S) and let the other tool do its thing.</li>
-  <li>Keep typing for a few more seconds, then read the banner. Any lost focus or missing letter turns it red and stays red until you press Reset.</li>
+  <li>Keep typing for a few more seconds, then read the banner. The banner is green (FOCUS HELD) until the page really loses focus, then it turns red (FOCUS LOST) and stays red until you press Reset. Ordinary typing, including spelling mistakes and Backspace, never changes it.</li>
 </ol>
 
 <div class="target" id="target"></div>
@@ -51,7 +54,7 @@
   <tr><td>Longest time without focus</td><td id="s-longest">0 ms</td></tr>
   <tr><td>Last focus change</td><td id="s-last">-</td></tr>
   <tr><td>Keys pressed / letters that arrived in the box</td><td id="s-keys">0 / 0</td></tr>
-  <tr><td>Keys that did not arrive, or wrong text</td><td id="s-miss">0</td></tr>
+  <tr><td>Key presses that never arrived in the box (information only)</td><td id="s-miss">0</td></tr>
   <tr><td>Pauses between keys longer than <input id="gap" type="number" value="300" min="50" max="5000" style="width:64px"> ms</td><td id="s-gaps">0 (longest 0 ms)</td></tr>
   <tr><td>Checker running (polls about every 20 ms)</td><td id="s-poll">-</td></tr>
 </table>
@@ -80,7 +83,7 @@
       t0: now(), started: false,
       hasFocus: document.hasFocus(), lostAt: null,
       lost: 0, longest: 0, lastChange: '-',
-      keys: 0, arrived: 0, miss: 0,
+      keys: 0, arrived: 0, miss: 0, typos: 0,
       lastKey: null, gaps: 0, longestGap: 0,
       pendingKeys: [], failed: false, failWhy: [],
       lastPoll: now(), polls: 0
@@ -126,7 +129,7 @@
     log('visibility: ' + document.visibilityState);
     if (st.started && document.visibilityState !== 'visible') fail('Page became hidden');
   });
-  box.addEventListener('blur', function () { log('typing box lost focus'); if (st.started && document.hasFocus()) fail('Typing box lost focus'); });
+  box.addEventListener('blur', function () { log('typing box lost focus (you clicked elsewhere on this page; not counted)'); });
   box.addEventListener('focus', function () { log('typing box focused'); });
 
   function expectedPrefix(len) {
@@ -169,9 +172,8 @@
     // wrong text check against the expected repeating sentence
     var v = box.value, exp = expectedPrefix(v.length);
     if (v !== exp) {
-      st.miss++;
-      fail('Typed text does not match the sentence (a letter was lost or changed)');
-      log('TEXT MISMATCH: got "' + v.slice(-20) + '" expected "' + exp.slice(-20) + '"', 'failline');
+      st.typos++;
+      log('typo or edit (not a failure): got "' + v.slice(-20) + '" expected "' + exp.slice(-20) + '"');
     }
     renderTarget();
   });
@@ -182,8 +184,7 @@
     while (st.pendingKeys.length && t - st.pendingKeys[0].t > 250) {
       var k = st.pendingKeys.shift();
       st.miss++;
-      fail('A key press did not arrive in the box');
-      log('KEY NOT DELIVERED: "' + k.k + '"', 'failline');
+      log('key press with no letter in the box: "' + k.k + '" (information only)', 'warnline');
     }
   }
 
@@ -204,22 +205,22 @@
     $('s-last').textContent = st.lastChange;
     $('s-keys').textContent = st.keys + ' / ' + st.arrived;
     $('s-miss').textContent = st.miss;
-    $('s-miss').className = st.miss ? 'no' : '';
+    $('s-miss').className = '';
     $('s-gaps').textContent = st.gaps + ' (longest ' + Math.round(st.longestGap) + ' ms)';
     $('s-poll').textContent = 'yes, ' + st.polls + ' checks';
     var b = $('banner');
-    var focusLeft = st.lost > 0 || st.failWhy.indexOf('Page became hidden') >= 0 || st.failWhy.indexOf('Typing box lost focus') >= 0;
-    var lettersBad = st.miss > 0;
+    var focusLeft = st.lost > 0 || st.failed;
+    var tb = $('typing');
     if (!st.started) {
       b.className = '';
-      b.innerHTML = 'Did focus ever leave the page? <span class="ans">...</span><small>Waiting. Click in the box below and start typing.</small>';
+      b.innerHTML = '<span class="big">WAITING</span><small>Click in the box below and start typing.</small>';
+      tb.textContent = 'Typing check (information only, never changes the colour): waiting.';
     } else {
-      b.className = st.failed ? 'fail' : 'pass';
-      b.innerHTML = 'Did focus ever leave the page? <span class="ans">' + (focusLeft ? 'YES' : 'NO') + '</span>' +
-        '<small>Did any typed letter go missing or come out wrong? <b>' + (lettersBad ? 'YES' : 'NO') + '</b>' +
-        ' &nbsp;|&nbsp; Result: <b>' + (st.failed ? 'FAIL' : 'PASS') + '</b>' +
-        (st.failed ? ' (' + st.failWhy.join('; ') + '). Press Reset to run again.' : ' so far.') +
-        (st.gaps ? ' ' + st.gaps + ' long pause(s) between keys shown below (not counted as a failure).' : '') + '</small>';
+      b.className = focusLeft ? 'fail' : 'pass';
+      b.innerHTML = '<span class="big">' + (focusLeft ? 'FOCUS LOST' : 'FOCUS HELD') + '</span>' +
+        '<span class="q">Did focus leave the page? ' + (focusLeft ? 'YES' : 'NO') + '</span>' +
+        '<small>' + (focusLeft ? st.failWhy.join('; ') + '. Press Reset to run again.' : 'No loss of focus so far.') + '</small>';
+      tb.textContent = 'Typing check (information only, never changes the colour): ' + st.keys + ' keys pressed, ' + st.arrived + ' letters arrived, ' + st.typos + ' typo/edit moments, ' + st.miss + ' key presses that never arrived.' + (st.gaps ? ' ' + st.gaps + ' long pause(s) between keys.' : '');
     }
   }
 
